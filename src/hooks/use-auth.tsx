@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, ReactNode } from 'react'
+import { useState, useEffect, useCallback, ReactNode, createContext, useContext } from 'react'
 import PocketBase, { AuthRecord } from 'pocketbase'
 import pb from '@/lib/pocketbase/client'
 
@@ -13,9 +13,13 @@ interface AuthContextType {
   user: AppUser | null
   pbUser: AuthRecord | null
   loading: boolean
-  signUp: (email: string, password: string, name?: string) => Promise<{ error: any }>
-  signIn: (email: string, password: string) => Promise<{ error: any }>
-  signInWithGoogle: () => Promise<{ error: any }>
+  signUp: (
+    email: string,
+    password: string,
+    name?: string,
+  ) => Promise<{ error?: any; [key: string]: any }>
+  signIn: (email: string, password: string) => Promise<{ error?: any; [key: string]: any }>
+  signInWithGoogle: () => Promise<{ error?: any; [key: string]: any }>
   signOut: () => Promise<void>
   isAdmin: boolean
 }

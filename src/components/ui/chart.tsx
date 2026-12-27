@@ -244,11 +244,19 @@ ChartTooltipContent.displayName = 'ChartTooltip'
 
 const ChartLegend = RechartsPrimitive.Legend
 
+// Recharts 2.15.x does not re-export LegendPayload from its public types,
+// so the payload item shape is declared locally (structurally identical).
+type ChartLegendPayloadItem = {
+  value?: string | number
+  dataKey?: string | number
+  color?: string
+}
+
 const ChartLegendContent = React.forwardRef<
   HTMLDivElement,
   React.ComponentProps<'div'> &
     Pick<RechartsPrimitive.LegendProps, 'verticalAlign'> & {
-      payload?: RechartsPrimitive.LegendPayload[]
+      payload?: ChartLegendPayloadItem[]
       hideIcon?: boolean
       nameKey?: string
     }

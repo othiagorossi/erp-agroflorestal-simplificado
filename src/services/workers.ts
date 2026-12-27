@@ -1,6 +1,9 @@
 import pb from '@/lib/pocketbase/client'
 import { ListResult } from 'pocketbase'
 
+type WorkerListResult = ListResult<Worker>
+type RecordListResult = ListResult<Record<string, any>>
+
 export interface Worker {
   id: string
   name: string
@@ -51,7 +54,7 @@ function toRecord(r: any): WorkerRecord {
 }
 
 export async function getWorkers(): Promise<Worker[]> {
-  const list: ListResult = await pb.collection(WORKERS).getList(1, 500, {
+  const list: WorkerListResult = await pb.collection(WORKERS).getList(1, 500, {
     sort: 'name',
   })
   return list.items.map(toWorker)
@@ -75,7 +78,7 @@ export async function getAllWorkerRecords(): Promise<WorkerRecord[]> {
   let page = 1
   // paginação defensiva: traz todos os registros de diárias e pagamentos
   for (;;) {
-    const list: ListResult = await pb.collection(RECORDS).getList(page, 200, {
+    const list: RecordListResult = await pb.collection(RECORDS).getList(page, 200, {
       sort: '-date',
     })
     out.push(...list.items.map(toRecord))

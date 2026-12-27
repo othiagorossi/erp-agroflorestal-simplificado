@@ -59,13 +59,13 @@ export default function ProfilePage() {
   const [name, setName] = useState('')
   const [isInviteOpen, setIsInviteOpen] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteRole, setInviteRole] = useState('viewer')
+  const [inviteRole, setInviteRole] = useState<'admin' | 'viewer'>('viewer')
   const [inviting, setInviting] = useState(false)
 
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<Profile | null>(null)
   const [editName, setEditName] = useState('')
-  const [editRole, setEditRole] = useState('viewer')
+  const [editRole, setEditRole] = useState<'admin' | 'viewer'>('viewer')
   const [isUpdatingMember, setIsUpdatingMember] = useState(false)
 
   const myProfile = profiles.find((p) => p.id === user?.id)
@@ -287,7 +287,10 @@ export default function ProfilePage() {
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="invite-role">Permissão</Label>
-                        <Select value={inviteRole} onValueChange={setInviteRole}>
+                        <Select
+                          value={inviteRole}
+                          onValueChange={(value) => setInviteRole(value as 'admin' | 'viewer')}
+                        >
                           <SelectTrigger>
                             <SelectValue placeholder="Selecione um nível" />
                           </SelectTrigger>
@@ -429,7 +432,10 @@ export default function ProfilePage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="edit-role">Permissão</Label>
-                  <Select value={editRole} onValueChange={setEditRole}>
+                  <Select
+                    value={editRole}
+                    onValueChange={(value) => setEditRole(value as 'admin' | 'viewer')}
+                  >
                     <SelectTrigger>
                       <SelectValue placeholder="Selecione um nível" />
                     </SelectTrigger>

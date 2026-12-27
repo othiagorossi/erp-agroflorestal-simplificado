@@ -204,7 +204,7 @@ export default function Impact() {
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
-                <Tooltip content={<ChartTooltipContent hideLabel />} />
+                <Tooltip content={<ChartTooltipContent hideLabel payload={[]} />} />
               </PieChart>
             </ChartContainer>
           </CardContent>
@@ -235,7 +235,7 @@ export default function Impact() {
                   tick={{ fill: 'hsl(var(--muted-foreground))' }}
                   domain={['dataMin - 0.5', 'dataMax + 0.5']}
                 />
-                <Tooltip content={<ChartTooltipContent />} />
+                <Tooltip content={<ChartTooltipContent payload={[]} />} />
                 <Line
                   type="monotone"
                   dataKey="organic"
