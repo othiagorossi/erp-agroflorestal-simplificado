@@ -1,86 +1,130 @@
-import { supabase } from '@/lib/supabase/client'
-import { logActivity } from './activity-logs'
+import pb from '@/lib/pocketbase/client'
+import { ListResult } from 'pocketbase'
 
-export type Worker = {
+export interface Worker {
   id: string
-  user_id: string
   name: string
-  culture?: string
-  period?: string
   daily_rate: number
-  created_at: string
+  phone?: string
+  notes?: string
+  active?: boolean
+  created?: string
 }
 
-export type WorkerRecord = {
+export interface WorkerRecord {
   id: string
   worker_id: string
-  user_id: string
   type: 'shift' | 'payment'
   date: string
-  days?: number
-  amount?: number
+  days: number | null
+  amount: number | null
   culture?: string
-  created_at: string
+  notes?: string
 }
 
-export const getWorkers = async () => {
-  const { data, error } = await supabase
-    .from('workers')
-    .select('*')
-    .order('name', { ascending: true })
+const WORKERS = 'workers'
+const RECORDS = 'worker_records'
 
-  if (error) throw error
-  return data as Worker[]
-}
-
-export const createWorker = async (worker: Omit<Worker, 'id' | 'created_at' | 'user_id'>) => {
-  const { data: userData } = await supabase.auth.getUser()
-  if (!userData.user) throw new Error('Not authenticated')
-
-  const { data, error } = await supabase
-    .from('workers')
-    .insert([{ ...worker, user_id: userData.user.id }])
-    .select()
-    .single()
-
-  if (error) throw error
-  if (data) {
-    await logActivity('CREATE', 'worker', data.id, { name: data.name })
+function toWorker(r: any): Worker {
+  return {
+    id: r.id,
+    name: r.name || '',
+    daily_rate: Number(r.daily_rate || 0),
+    phone: r.phone || '',
+    notes: r.notes || '',
+    active: r.active !== false,
+    created: r.created,
   }
-  return data as Worker
 }
 
-export const deleteWorker = async (id: string) => {
-  const { error } = await supabase.from('workers').delete().eq('id', id)
-  if (error) throw error
-  await logActivity('DELETE', 'worker', id)
-}
-
-export const getAllWorkerRecords = async () => {
-  const { data, error } = await supabase
-    .from('worker_records')
-    .select('*')
-    .order('date', { ascending: false })
-
-  if (error) throw error
-  return data as WorkerRecord[]
-}
-
-export const addWorkerRecord = async (
-  record: Omit<WorkerRecord, 'id' | 'created_at' | 'user_id'>,
-) => {
-  const { data: userData } = await supabase.auth.getUser()
-  if (!userData.user) throw new Error('Not authenticated')
-
-  const { data, error } = await supabase
-    .from('worker_records')
-    .insert([{ ...record, user_id: userData.user.id }])
-    .select()
-    .single()
-
-  if (error) throw error
-  if (data) {
-    await logActivity('CREATE', 'worker_record', data.id, { type: data.type, date: data.date })
+function toRecord(r: any): WorkerRecord {
+  return {
+    id: r.id,
+    worker_id: typeof r.worker === 'string' ? r.worker : r.worker?.id,
+    type: r.type === 'payment' ? 'payment' : 'shift',
+    date: r.date || '',
+    days: r.days === null || r.days === undefined ? null : Number(r.days),
+    amount: r.amount === null || r.amount === undefined ? null : Number(r.amount),
+    culture: r.culture || '',
+    notes: r.notes || '',
   }
-  return data as WorkerRecord
+}
+
+export async function getWorkers(): Promise<Worker[]> {
+  const list: ListResult = await pb.collection(WORKERS).getList(1, 500, {
+    sort: 'name',
+  })
+  return list.items.map(toWorker)
+}
+
+export async function createWorker(data: { name: string; daily_rate: number }) {
+  const rec = await pb.collection(WORKERS).create({
+    name: data.name,
+    daily_rate: Number(data.daily_rate) || 0,
+    active: true,
+  })
+  return toWorker(rec)
+}
+
+export async function deleteWorker(id: string) {
+  await pb.collection(WORKERS).delete(id)
+}
+
+export async function getAllWorkerRecords(): Promise<WorkerRecord[]> {
+  const out: WorkerRecord[] = []
+  let page = 1
+  // paginação defensiva: traz todos os registros de diárias e pagamentos
+  for (;;) {
+    const list: ListResult = await pb.collection(RECORDS).getList(page, 200, {
+      sort: '-date',
+    })
+    out.push(...list.items.map(toRecord))
+    if (page * 200 >= list.totalItems) break
+    page++
+  }
+  return out
+}
+
+export async function addWorkerRecord(data: {
+  worker_id: string
+  type: 'shift' | 'payment'
+  date: string
+  days?: number | null
+  amount?: number | null
+  culture?: string
+  notes?: string
+}) {
+  const rec = await pb.collection(RECORDS).create({
+    worker: data.worker_id,
+    type: data.type,
+    date: data.date,
+    days: data.days ?? null,
+    amount: data.amount ?? null,
+    culture: data.culture || '',
+    notes: data.notes || '',
+  })
+  return toRecord(rec)
+}
+
+/** Registra o pagamento pela rota server-side (payments + espelho em worker_records). */
+export async function registerPayment(data: {
+  worker_id: string
+  date: string
+  amount: number
+  days?: number | null
+  method?: string
+  notes?: string
+}) {
+  await pb.send('/erp/payments', {
+    method: 'POST',
+    body: JSON.stringify({
+      worker: data.worker_id,
+      date: data.date,
+      amount: data.amount,
+      days: data.days ?? null,
+      method: data.method || '',
+      notes: data.notes || '',
+    }),
+    headers: { 'Content-Type': 'application/json' },
+  })
 }

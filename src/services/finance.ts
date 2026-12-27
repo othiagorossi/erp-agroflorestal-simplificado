@@ -1,81 +1,77 @@
-import { supabase } from '@/lib/supabase/client'
-import { logActivity } from './activity-logs'
+import pb from '@/lib/pocketbase/client'
 
-export type FinanceRecord = {
+export interface FinanceRecord {
   id: string
-  user_id: string
   type: 'income' | 'expense'
   amount: number
   description: string
-  cost_center_type: string
   cost_center: string
+  cost_center_type: string
   date: string
-  created_at: string
+  split_group?: string
+  created?: string
 }
 
-export const getFinanceRecords = async () => {
-  const { data, error } = await supabase
-    .from('finance_records')
-    .select('*')
-    .order('date', { ascending: false })
-
-  if (error) throw error
-  return data as FinanceRecord[]
+export interface FinanceRecordInput {
+  type: 'income' | 'expense'
+  amount: number
+  description?: string
+  cost_center?: string
+  cost_center_type?: string
+  date: string
+  split_group?: string
 }
 
-export const createFinanceRecords = async (
-  records: Omit<FinanceRecord, 'id' | 'created_at' | 'user_id'>[],
-) => {
-  const { data: userData } = await supabase.auth.getUser()
-  if (!userData.user) throw new Error('Not authenticated')
-
-  const { data, error } = await supabase
-    .from('finance_records')
-    .insert(records.map((r) => ({ ...r, user_id: userData.user.id })))
-    .select()
-
-  if (error) throw error
-
-  if (data) {
-    for (const record of data) {
-      await logActivity('CREATE', 'finance_record', record.id, {
-        amount: record.amount,
-        description: record.description,
-      })
-    }
+function toFinance(r: any): FinanceRecord {
+  return {
+    id: r.id,
+    type: r.type === 'income' ? 'income' : 'expense',
+    amount: Number(r.amount || 0),
+    description: r.description || '',
+    cost_center: r.cost_center || '',
+    cost_center_type: r.cost_center_type || '',
+    date: (r.date || '').slice(0, 10),
+    split_group: r.split_group || '',
+    created: r.created,
   }
-
-  return data as FinanceRecord[]
 }
 
-export const createFinanceRecord = async (
-  record: Omit<FinanceRecord, 'id' | 'created_at' | 'user_id'>,
-) => {
-  const { data: userData } = await supabase.auth.getUser()
-  if (!userData.user) throw new Error('Not authenticated')
-
-  const { data, error } = await supabase
-    .from('finance_records')
-    .insert([{ ...record, user_id: userData.user.id }])
-    .select()
-    .single()
-
-  if (error) throw error
-
-  if (data) {
-    await logActivity('CREATE', 'finance_record', data.id, {
-      amount: data.amount,
-      description: data.description,
+export async function getFinanceRecords(): Promise<FinanceRecord[]> {
+  const out: FinanceRecord[] = []
+  let page = 1
+  for (;;) {
+    const list = await pb.collection('finance_records').getList(page, 200, {
+      sort: '-date',
     })
+    out.push(...list.items.map(toFinance))
+    if (page * 200 >= list.totalItems) break
+    page++
   }
-
-  return data as FinanceRecord
+  return out
 }
 
-export const deleteFinanceRecord = async (id: string) => {
-  const { error } = await supabase.from('finance_records').delete().eq('id', id)
+export async function createFinanceRecord(input: FinanceRecordInput) {
+  const rec = await pb.collection('finance_records').create({
+    type: input.type,
+    amount: Number(input.amount) || 0,
+    description: input.description || '',
+    cost_center: input.cost_center || '',
+    cost_center_type: input.cost_center_type || '',
+    date: input.date,
+    split_group: input.split_group || '',
+  })
+  return toFinance(rec)
+}
 
-  if (error) throw error
+/** Cria vários lançamentos de uma vez (usado no rateio). */
+export async function createFinanceRecords(inputs: FinanceRecordInput[]) {
+  const created: FinanceRecord[] = []
+  for (const input of inputs) {
+    created.push(await createFinanceRecord(input))
+  }
+  return created
+}
 
-  await logActivity('DELETE', 'finance_record', id)
+export async function deleteFinanceRecord(id: string) {
+  await pb.collection('finance_records').delete(id)
 }

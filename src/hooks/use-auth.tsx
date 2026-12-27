@@ -1,15 +1,23 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
-import { User, Session } from '@supabase/supabase-js'
-import { supabase } from '@/lib/supabase/client'
+import { useState, useEffect, useCallback, ReactNode } from 'react'
+import PocketBase, { AuthRecord } from 'pocketbase'
+import pb from '@/lib/pocketbase/client'
+
+export interface AppUser {
+  id: string
+  email: string
+  name: string
+  role: 'admin' | 'viewer'
+}
 
 interface AuthContextType {
-  user: User | null
-  session: Session | null
-  signUp: (email: string, password: string) => Promise<{ error: any }>
+  user: AppUser | null
+  pbUser: AuthRecord | null
+  loading: boolean
+  signUp: (email: string, password: string, name?: string) => Promise<{ error: any }>
   signIn: (email: string, password: string) => Promise<{ error: any }>
   signInWithGoogle: () => Promise<{ error: any }>
-  signOut: () => Promise<{ error: any }>
-  loading: boolean
+  signOut: () => Promise<void>
+  isAdmin: boolean
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -20,65 +28,102 @@ export const useAuth = () => {
   return context
 }
 
+function toAppUser(record: AuthRecord | null): AppUser | null {
+  if (!record || !record.id) return null
+  const role = record.get?.('role')
+  return {
+    id: record.id,
+    email: record.email || '',
+    name: (record.get?.('name') as string) || record.email || '',
+    role: role === 'admin' ? 'admin' : 'viewer',
+  }
+}
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null)
-  const [session, setSession] = useState<Session | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [pbUser, setPbUser] = useState<AuthRecord | null>(pb.authStore.record || null)
+  const [loading, setLoading] = useState(!pb.authStore.isValid)
 
-  useEffect(() => {
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      setSession(session)
-      setUser(session?.user ?? null)
-      setLoading(false)
-    })
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
-      setUser(session?.user ?? null)
-      setLoading(false)
-    })
-
-    return () => subscription.unsubscribe()
+  const refresh = useCallback(() => {
+    setPbUser(pb.authStore.record || null)
   }, [])
 
-  const signUp = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { emailRedirectTo: `${window.location.origin}/` },
+  useEffect(() => {
+    const unsubscribe = pb.authStore.onChange(() => {
+      refresh()
+      setLoading(false)
     })
-    return { error }
+    // valida a sessão salva em background (não bloqueia a UI)
+    if (pb.authStore.isValid) {
+      pb.collection('users')
+        .authRefresh()
+        .catch(() => {
+          pb.authStore.clear()
+          refresh()
+        })
+        .finally(() => setLoading(false))
+    }
+    return unsubscribe
+  }, [refresh])
+
+  const signUp = async (email: string, password: string, name?: string) => {
+    try {
+      await pb.collection('users').create({
+        email,
+        password,
+        passwordConfirm: password,
+        name: name || '',
+        role: 'viewer',
+      })
+      return await pb.collection('users').authWithPassword(email, password)
+    } catch (error: any) {
+      return { error }
+    }
   }
 
   const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    return { error }
+    try {
+      return await pb.collection('users').authWithPassword(email, password)
+    } catch (error: any) {
+      return { error }
+    }
   }
 
   const signInWithGoogle = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        scopes:
-          'https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/calendar.events',
-        redirectTo: `${window.location.origin}/`,
-      },
-    })
-    return { error }
+    try {
+      await pb.collection('users').authWithOAuth2({
+        provider: 'google',
+        createData: { role: 'viewer' },
+      })
+      return {}
+    } catch (error: any) {
+      // usuário fechou o popup: não é erro
+      if (error?.message === 'Popup closed' || error?.originalError?.message === 'Popup closed') {
+        return {}
+      }
+      return { error }
+    }
   }
 
   const signOut = async () => {
-    const { error } = await supabase.auth.signOut()
-    return { error }
+    pb.authStore.clear()
   }
 
   return (
     <AuthContext.Provider
-      value={{ user, session, signUp, signIn, signInWithGoogle, signOut, loading }}
+      value={{
+        user: toAppUser(pbUser),
+        pbUser,
+        loading,
+        signUp,
+        signIn,
+        signInWithGoogle,
+        signOut,
+        isAdmin: toAppUser(pbUser)?.role === 'admin',
+      }}
     >
       {children}
     </AuthContext.Provider>
   )
 }
+
+export { PocketBase }
