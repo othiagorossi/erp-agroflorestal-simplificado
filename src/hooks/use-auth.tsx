@@ -45,7 +45,10 @@ function toAppUser(record: AuthRecord | null): AppUser | null {
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [pbUser, setPbUser] = useState<AuthRecord | null>(pb.authStore.record || null)
-  const [loading, setLoading] = useState(!pb.authStore.isValid)
+  // loading só fica true quando HÁ uma sessão salva a validar via authRefresh.
+  // Sem sessão, o estado inicial já é definitivo (usuário null) — nunca deve
+  // prender a UI em spinner; a tela de login precisa renderizar imediatamente.
+  const [loading, setLoading] = useState(pb.authStore.isValid)
 
   const refresh = useCallback(() => {
     setPbUser(pb.authStore.record || null)
@@ -56,7 +59,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       refresh()
       setLoading(false)
     })
-    // valida a sessão salva em background (não bloqueia a UI)
+    // valida a sessão salva em background (não bloqueia a UI).
+    // O bloco roda APENAS com sessão salva; sem sessão, loading já inicia
+    // false e nada deve pendurar o estado de carregamento.
     if (pb.authStore.isValid) {
       pb.collection('users')
         .authRefresh()
@@ -65,6 +70,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           refresh()
         })
         .finally(() => setLoading(false))
+    } else {
+      setLoading(false)
     }
     return unsubscribe
   }, [refresh])
