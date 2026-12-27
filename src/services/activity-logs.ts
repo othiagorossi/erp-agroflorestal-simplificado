@@ -1,58 +1,71 @@
-import { supabase } from '@/lib/supabase/client'
+import pb from '@/lib/pocketbase/client'
 
 export type ActivityLog = {
   id: string
-  user_id: string
-  action: 'CREATE' | 'UPDATE' | 'DELETE'
+  action: 'CREATE' | 'UPDATE' | 'DELETE' | string
   entity_type: string
   entity_id: string | null
   details: any
   created_at: string
+  user_email?: string
   profiles?: {
     name: string | null
     email: string
   }
 }
 
+/** Registra uma atividade via rota server-side /erp/activity-log (usa o usuário autenticado). */
 export const logActivity = async (
   action: ActivityLog['action'],
   entity_type: string,
   entity_id?: string,
   details?: any,
 ) => {
+  if (!pb.authStore.isValid) return
   try {
-    const { data: userData } = await supabase.auth.getUser()
-    if (!userData.user) return
-
-    const { error } = await supabase.from('activity_logs').insert({
-      user_id: userData.user.id,
-      action,
-      entity_type,
-      entity_id: entity_id || null,
-      details: details || null,
+    await pb.send('/erp/activity-log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action,
+        entity: entity_type,
+        entity_id: entity_id || '',
+        details: details || null,
+      }),
     })
-
-    if (error) {
-      console.error('Error logging activity:', error)
-    }
   } catch (error) {
-    console.error('Error in logActivity:', error)
+    console.error('Error logging activity:', error)
   }
 }
 
-export const getActivityLogs = async () => {
-  const { data, error } = await supabase
-    .from('activity_logs')
-    .select(`
-      *,
-      profiles (
-        name,
-        email
-      )
-    `)
-    .order('created_at', { ascending: false })
-    .limit(100)
-
-  if (error) throw error
-  return data as any as ActivityLog[]
+/** Carrega os últimos 100 logs (coleção activity_logs, sem join — user_email é resolvido no cliente). */
+export const getActivityLogs = async (): Promise<ActivityLog[]> => {
+  const out: ActivityLog[] = []
+  let page = 1
+  for (;;) {
+    const list = await pb.collection('activity_logs').getList(page, 100, {
+      sort: '-created',
+    })
+    out.push(
+      ...list.items.map(
+        (r: any): ActivityLog => ({
+          id: r.id,
+          action: r.action,
+          entity_type: r.entity || '',
+          entity_id: r.entity_id || null,
+          details: r.details
+            ? typeof r.details === 'string'
+              ? JSON.parse(r.details)
+              : r.details
+            : null,
+          created_at: r.created,
+          user_email: r.user_email || '',
+          profiles: { name: null, email: r.user_email || '' },
+        }),
+      ),
+    )
+    if (page * 100 >= list.totalItems) break
+    page++
+  }
+  return out
 }

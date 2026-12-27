@@ -98,7 +98,7 @@ export default function ProfilePage() {
 
     try {
       setSaving(true)
-      await updateProfile(user.id, { name })
+      await updateProfile({ name })
       toast({ title: 'Perfil atualizado', description: 'Suas informações foram salvas.' })
       fetchProfiles()
     } catch (error: any) {
@@ -125,9 +125,9 @@ export default function ProfilePage() {
     }
   }
 
-  const handleResendInvite = async (userId: string, email: string, role: string) => {
+  const handleResendInvite = async (userId: string, email: string) => {
     try {
-      await resendInvite(userId, email, role)
+      await resendInvite(userId)
       toast({
         title: 'Convite reenviado',
         description: `Um novo e-mail foi enviado para ${email}.`,
@@ -349,7 +349,9 @@ export default function ProfilePage() {
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        {new Date(profile.created_at).toLocaleDateString('pt-BR')}
+                        {profile.created
+                          ? new Date(profile.created).toLocaleDateString('pt-BR')
+                          : '—'}
                       </TableCell>
                       {isAdmin && (
                         <TableCell className="text-right">
@@ -367,9 +369,7 @@ export default function ProfilePage() {
                                   Editar Membro
                                 </DropdownMenuItem>
                                 <DropdownMenuItem
-                                  onClick={() =>
-                                    handleResendInvite(profile.id, profile.email, profile.role)
-                                  }
+                                  onClick={() => handleResendInvite(profile.id, profile.email)}
                                 >
                                   <Mail className="mr-2 h-4 w-4" />
                                   Reenviar Convite
